@@ -4,6 +4,7 @@ require('dotenv').config();
 
 const authRoutes = require('../src/routes/auth');
 const biensRoutes = require('../src/routes/biens');
+const localisationsRoutes = require('../src/routes/localisations');
 
 const app = express();
 
@@ -17,6 +18,7 @@ app.use((req, res, next) => {
 
 app.use('/api/auth', authRoutes);
 app.use('/api/biens', biensRoutes);
+app.use('/api/localisations', localisationsRoutes);
 
 app.get('/', (req, res) => {
   res.json({ message: 'API LOCAFRIC en ligne.' });
