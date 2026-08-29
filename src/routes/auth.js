@@ -31,6 +31,7 @@ router.post('/inscription', async (req, res) => {
 
     res.status(201).json({ utilisateur, token });
   } catch (err) {
+    console.error('ERREUR INSCRIPTION:', err.message);
     if (err.code === '23505') {
       return res.status(409).json({ erreur: 'Cet email est déjà utilisé.' });
     }
@@ -71,6 +72,7 @@ router.post('/connexion', async (req, res) => {
       token
     });
   } catch (err) {
+    console.error('ERREUR CONNEXION:', err.message);
     res.status(500).json({ erreur: 'Erreur serveur lors de la connexion.' });
   }
 });
