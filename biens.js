@@ -1,0 +1,94 @@
+const express = require('express');
+const multer = require('multer');
+const pool = require('../config/db');
+const supabase = require('../config/supabase');
+const verifierToken = require('../middleware/auth');
+
+const router = express.Router();
+
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
+
+const NOM_BUCKET = 'photos-biens';
+
+router.get('/', async (req, res) => {
+  const { pays, ville, quartier } = req.query;
+  let requete = 'SELECT * FROM biens WHERE disponible = true';
+  const valeurs = [];
+
+  if (pays) {
+    valeurs.push(pays);
+    requete += ` AND pays = $${valeurs.length}`;
+  }
+  if (ville) {
+    valeurs.push(ville);
+    requete += ` AND ville = $${valeurs.length}`;
+  }
+  if (quartier) {
+    valeurs.push(quartier);
+    requete += ` AND quartier = $${valeurs.length}`;
+  }
+
+  try {
+    const resultat = await pool.query(requete, valeurs);
+    res.json(resultat.rows);
+  } catch (err) {
+    res.status(500).json({ erreur: 'Erreur lors de la recherche des biens.' });
+  }
+});
+
+router.get('/:id', async (req, res) => {
+  try {
+    const bien = await pool.query('SELECT * FROM biens WHERE id = $1', [req.params.id]);
+    if (bien.rows.length === 0) {
+      return res.status(404).json({ erreur: 'Bien introuvable.' });
+    }
+    const photos = await pool.query('SELECT url FROM photos_bien WHERE bien_id = $1 ORDER BY ordre', [req.params.id]);
+    res.json({ ...bien.rows[0], photos: photos.rows.map(p => p.url) });
+  } catch (err) {
+    res.status(500).json({ erreur: 'Erreur lors de la récupération du bien.' });
+  }
+});
+
+router.post('/', verifierToken, upload.array('photos', 10), async (req, res) => {
+  if (req.utilisateur.role !== 'bailleur') {
+    return res.status(403).json({ erreur: 'Seul un bailleur peut ajouter un bien.' });
+  }
+
+  const { titre, pays, ville, quartier, type, capacite, loyer, description } = req.body;
+
+  try {
+    const resultatBien = await pool.query(
+      `INSERT INTO biens (bailleur_id, titre, pays, ville, quartier, type, capacite, loyer, description)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+      [req.utilisateur.id, titre, pays, ville, quartier, type, capacite, loyer, description]
+    );
+    const bienId = resultatBien.rows[0].id;
+
+    if (req.files && req.files.length > 0) {
+      for (let i = 0; i < req.files.length; i++) {
+        const fichier = req.files[i];
+        const nomFichier = `${bienId}/${Date.now()}-${i}-${fichier.originalname}`;
+
+        const { error: erreurUpload } = await supabase.storage
+          .from(NOM_BUCKET)
+          .upload(nomFichier, fichier.buffer, { contentType: fichier.mimetype });
+
+        if (erreurUpload) throw erreurUpload;
+
+        const { data: urlPublique } = supabase.storage.from(NOM_BUCKET).getPublicUrl(nomFichier);
+
+        await pool.query(
+          'INSERT INTO photos_bien (bien_id, url, ordre) VALUES ($1, $2, $3)',
+          [bienId, urlPublique.publicUrl, i]
+        );
+      }
+    }
+
+    res.status(201).json({ id: bienId, message: 'Bien ajouté avec succès.' });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ erreur: "Erreur lors de l'ajout du bien." });
+  }
+});
+
+module.exports = router;
