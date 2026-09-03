@@ -77,4 +77,39 @@ router.post('/connexion', async (req, res) => {
   }
 });
 
+// Permet à un locataire connecté de devenir aussi bailleur, de façon permanente
+router.post('/devenir-bailleur', async (req, res) => {
+  const enTete = req.headers['authorization'];
+  const token = enTete && enTete.split(' ')[1];
+  if (!token) {
+    return res.status(401).json({ erreur: 'Non authentifié.' });
+  }
+
+  try {
+    const decode = jwt.verify(token, process.env.JWT_SECRET);
+    const resultat = await pool.query(
+      `UPDATE utilisateurs SET role = 'bailleur' WHERE id = $1 RETURNING id, nom_complet, email, role`,
+      [decode.id]
+    );
+    const utilisateur = resultat.rows[0];
+    const nouveauToken = jwt.sign(
+      { id: utilisateur.id, role: utilisateur.role },
+      process.env.JWT_SECRET,
+      { expiresIn: '7d' }
+    );
+    res.json({
+      utilisateur: {
+        id: utilisateur.id,
+        nomComplet: utilisateur.nom_complet,
+        email: utilisateur.email,
+        role: utilisateur.role
+      },
+      token: nouveauToken
+    });
+  } catch (err) {
+    console.error('ERREUR DEVENIR BAILLEUR:', err.message);
+    res.status(500).json({ erreur: 'Erreur lors du changement de rôle : ' + err.message });
+  }
+});
+
 module.exports = router;
