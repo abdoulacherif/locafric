@@ -86,9 +86,8 @@ router.post('/', verifierToken, upload.array('photos', 10), async (req, res) => 
 
     res.status(201).json({ id: bienId, message: 'Bien ajouté avec succès.' });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ erreur: "Erreur lors de l'ajout du bien." });
+    console.error('ERREUR AJOUT BIEN:', err.message);
+    res.status(500).json({ erreur: "Erreur lors de l'ajout du bien : " + err.message });
   }
-});
 
 module.exports = router;
