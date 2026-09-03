@@ -32,7 +32,8 @@ router.get('/', async (req, res) => {
     const resultat = await pool.query(requete, valeurs);
     res.json(resultat.rows);
   } catch (err) {
-    res.status(500).json({ erreur: 'Erreur lors de la recherche des biens.' });
+    console.error('ERREUR RECHERCHE BIENS:', err.message);
+    res.status(500).json({ erreur: 'Erreur lors de la recherche des biens : ' + err.message });
   }
 });
 
@@ -45,18 +46,27 @@ router.get('/:id', async (req, res) => {
     const photos = await pool.query('SELECT url FROM photos_bien WHERE bien_id = $1 ORDER BY ordre', [req.params.id]);
     res.json({ ...bien.rows[0], photos: photos.rows.map(p => p.url) });
   } catch (err) {
-    res.status(500).json({ erreur: 'Erreur lors de la récupération du bien.' });
+    console.error('ERREUR DETAIL BIEN:', err.message);
+    res.status(500).json({ erreur: 'Erreur lors de la récupération du bien : ' + err.message });
   }
 });
 
+// Toute la logique est maintenant dans un seul try/catch, y compris la vérification
+// du rôle : ainsi, aucune erreur ne peut faire "planter" la requête sans réponse,
+// ce qui évite les timeouts de 5 minutes côté Vercel.
 router.post('/', verifierToken, upload.array('photos', 10), async (req, res) => {
-  if (req.utilisateur.role !== 'bailleur') {
-    return res.status(403).json({ erreur: 'Seul un bailleur peut ajouter un bien.' });
-  }
-
-  const { titre, pays, ville, quartier, type, capacite, loyer, description } = req.body;
-
   try {
+    if (!req.utilisateur) {
+      console.error('ERREUR AJOUT BIEN: req.utilisateur est absent, token non reconnu.');
+      return res.status(401).json({ erreur: 'Authentification invalide, merci de te reconnecter.' });
+    }
+
+    if (req.utilisateur.role !== 'bailleur') {
+      return res.status(403).json({ erreur: 'Seul un bailleur peut ajouter un bien.' });
+    }
+
+    const { titre, pays, ville, quartier, type, capacite, loyer, description } = req.body;
+
     const resultatBien = await pool.query(
       `INSERT INTO biens (bailleur_id, titre, pays, ville, quartier, type, capacite, loyer, description)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
@@ -89,5 +99,6 @@ router.post('/', verifierToken, upload.array('photos', 10), async (req, res) => 
     console.error('ERREUR AJOUT BIEN:', err.message);
     res.status(500).json({ erreur: "Erreur lors de l'ajout du bien : " + err.message });
   }
+});
 
 module.exports = router;
