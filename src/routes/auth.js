@@ -5,7 +5,6 @@ const pool = require('../config/db');
 
 const router = express.Router();
 
-// Inscription d'un nouvel utilisateur (bailleur ou locataire)
 router.post('/inscription', async (req, res) => {
   const { nomComplet, email, motDePasse, role } = req.body;
 
@@ -39,7 +38,6 @@ router.post('/inscription', async (req, res) => {
   }
 });
 
-// Connexion d'un utilisateur existant
 router.post('/connexion', async (req, res) => {
   const { email, motDePasse } = req.body;
 
@@ -77,8 +75,8 @@ router.post('/connexion', async (req, res) => {
   }
 });
 
-// Permet à un locataire connecté de devenir aussi bailleur, de façon permanente
-router.post('/devenir-bailleur', async (req, res) => {
+// Fonction commune pour changer le rôle et renvoyer un nouveau token à jour
+async function changerRole(req, res, nouveauRole) {
   const enTete = req.headers['authorization'];
   const token = enTete && enTete.split(' ')[1];
   if (!token) {
@@ -88,8 +86,8 @@ router.post('/devenir-bailleur', async (req, res) => {
   try {
     const decode = jwt.verify(token, process.env.JWT_SECRET);
     const resultat = await pool.query(
-      `UPDATE utilisateurs SET role = 'bailleur' WHERE id = $1 RETURNING id, nom_complet, email, role`,
-      [decode.id]
+      `UPDATE utilisateurs SET role = $2 WHERE id = $1 RETURNING id, nom_complet, email, role`,
+      [decode.id, nouveauRole]
     );
     const utilisateur = resultat.rows[0];
     const nouveauToken = jwt.sign(
@@ -107,9 +105,15 @@ router.post('/devenir-bailleur', async (req, res) => {
       token: nouveauToken
     });
   } catch (err) {
-    console.error('ERREUR DEVENIR BAILLEUR:', err.message);
+    console.error('ERREUR CHANGEMENT DE ROLE:', err.message);
     res.status(500).json({ erreur: 'Erreur lors du changement de rôle : ' + err.message });
   }
-});
+}
+
+// Passer de locataire à bailleur, de façon permanente
+router.post('/devenir-bailleur', (req, res) => changerRole(req, res, 'bailleur'));
+
+// Repasser de bailleur à locataire, de façon permanente
+router.post('/redevenir-locataire', (req, res) => changerRole(req, res, 'locataire'));
 
 module.exports = router;
