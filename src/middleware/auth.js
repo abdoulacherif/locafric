@@ -1,78 +1,26 @@
-const express = require('express');
-const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
-const pool = require('../config/db');
 
-const router = express.Router();
+// Vérifie que la requête contient un token valide avant d'accéder à une route protégée
+function verifierToken(req, res, next) {
+  const enTete = req.headers['authorization'];
+  console.log('DIAGNOSTIC TOKEN: en-tête reçu =', enTete);
 
-// Inscription d'un nouvel utilisateur (bailleur ou locataire)
-router.post('/inscription', async (req, res) => {
-  const { nomComplet, email, motDePasse, role } = req.body;
+  const token = enTete && enTete.split(' ')[1];
+  console.log('DIAGNOSTIC TOKEN: token extrait =', token ? token.substring(0, 20) + '...' : 'AUCUN');
 
-  if (!nomComplet || !email || !motDePasse || !role) {
-    return res.status(400).json({ erreur: 'Tous les champs sont requis.' });
+  if (!token) {
+    return res.status(401).json({ erreur: 'Accès refusé, token manquant.' });
   }
 
-  try {
-    const motDePasseHash = await bcrypt.hash(motDePasse, 10);
-
-    const resultat = await pool.query(
-      `INSERT INTO utilisateurs (nom_complet, email, mot_de_passe_hash, role)
-       VALUES ($1, $2, $3, $4) RETURNING id, nom_complet, email, role`,
-      [nomComplet, email, motDePasseHash, role]
-    );
-
-    const utilisateur = resultat.rows[0];
-    const token = jwt.sign(
-      { id: utilisateur.id, role: utilisateur.role },
-      process.env.JWT_SECRET,
-      { expiresIn: '7d' }
-    );
-
-    res.status(201).json({ utilisateur, token });
-  } catch (err) {
-    if (err.code === '23505') {
-      return res.status(409).json({ erreur: 'Cet email est déjà utilisé.' });
+  jwt.verify(token, process.env.JWT_SECRET, (err, utilisateur) => {
+    if (err) {
+      console.log('DIAGNOSTIC TOKEN: erreur de vérification =', err.message);
+      return res.status(403).json({ erreur: 'Token invalide ou expiré.' });
     }
-    res.status(500).json({ erreur: 'Erreur serveur lors de l\'inscription.' });
-  }
-});
+    console.log('DIAGNOSTIC TOKEN: utilisateur décodé =', JSON.stringify(utilisateur));
+    req.utilisateur = utilisateur;
+    next();
+  });
+}
 
-// Connexion d'un utilisateur existant
-router.post('/connexion', async (req, res) => {
-  const { email, motDePasse } = req.body;
-
-  try {
-    const resultat = await pool.query('SELECT * FROM utilisateurs WHERE email = $1', [email]);
-    const utilisateur = resultat.rows[0];
-
-    if (!utilisateur) {
-      return res.status(401).json({ erreur: 'Email ou mot de passe incorrect.' });
-    }
-
-    const motDePasseValide = await bcrypt.compare(motDePasse, utilisateur.mot_de_passe_hash);
-    if (!motDePasseValide) {
-      return res.status(401).json({ erreur: 'Email ou mot de passe incorrect.' });
-    }
-
-    const token = jwt.sign(
-      { id: utilisateur.id, role: utilisateur.role },
-      process.env.JWT_SECRET,
-      { expiresIn: '7d' }
-    );
-
-    res.json({
-      utilisateur: {
-        id: utilisateur.id,
-        nomComplet: utilisateur.nom_complet,
-        email: utilisateur.email,
-        role: utilisateur.role
-      },
-      token
-    });
-  } catch (err) {
-    res.status(500).json({ erreur: 'Erreur serveur lors de la connexion.' });
-  }
-});
-
-module.exports = router;
+module.exports = verifierToken;
